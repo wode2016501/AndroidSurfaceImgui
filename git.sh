@@ -3,5 +3,5 @@ test -d .git || (git init && git remote add origin https://github.com/wode201650
 git add .
 git commit -m "first commit"
 git branch -M mainv1
-git push -u origin mainv1
+git push --force -u origin mainv1
 
