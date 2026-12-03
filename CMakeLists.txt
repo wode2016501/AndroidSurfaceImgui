@@ -41,7 +41,7 @@ add_subdirectory(third_party/zstd/build/cmake)
 # Build AImGui library
 if(ANDROID_SURFACE_IMGUI_BUILD_STATIC)
     add_library(AImGui STATIC ${AIMGUI_COMMON_SOURCES} ${AIMGUI_IMGUI_SOURCES} ${AIMGUI_IMGUI_BACKENDS_SOURCES})
-    target_link_libraries(AImGui ${liblog} EGL GLESv3 android libzstd_static)
+    target_link_libraries(AImGui ${liblog} EGL GLESv3 mediandk android libzstd_static)
     set_target_properties(AImGui PROPERTIES
         ARCHIVE_OUTPUT_DIRECTORY "libs/${ANDROID_ABI}"
     )
@@ -50,7 +50,7 @@ endif()
 # Build test library
 if(ANDROID_SURFACE_IMGUI_BUILD_SHARED)
     add_library(test SHARED src/core/main.cc ${AIMGUI_COMMON_SOURCES} ${AIMGUI_IMGUI_SOURCES} ${AIMGUI_IMGUI_BACKENDS_SOURCES})
-    target_link_libraries(test ${liblog} EGL GLESv3 android libzstd_static)
+    target_link_libraries(test ${liblog} EGL GLESv3 android  libzstd_static)
     set_target_properties(test PROPERTIES
         LIBRARY_OUTPUT_DIRECTORY "libs/${ANDROID_ABI}"
     )
@@ -59,7 +59,7 @@ endif()
 # Build test-ui programs
 if(ANDROID_SURFACE_IMGUI_BUILD_TESTING)
     add_executable(test-ui src/test-ui/main.cc ${AIMGUI_COMMON_SOURCES} ${AIMGUI_IMGUI_SOURCES} ${AIMGUI_IMGUI_BACKENDS_SOURCES})
-    target_link_libraries(test-ui ${liblog} EGL GLESv3 android libzstd_static)
+    target_link_libraries(test-ui ${liblog} EGL GLESv3 mediandk OpenSLES android libzstd_static)
     set_target_properties(test-ui PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY "tests/${ANDROID_ABI}"
     )
