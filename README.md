@@ -65,3 +65,25 @@
 + [barry-ran](https://github.com/barry-ran)
 
 谢谢大家的支持！❤️
+
+
+
+相同功能播放同一个文件 vs/android 
+top
+```top
+Tasks: 2 total,   1 running,   1 sleeping,   0 stopped,   0 zombie
+  Mem:      7.4G total,      7.3G used,      149M free,       50M buffers
+ Swap:      2.0G total,      783M used,      1.2G free,      1.9G cached
+800%cpu 155%user   5%nice 122%sys 483%idle   0%iow  26%irq  10%sirq   0%host
+  PID USER         PR  NI VIRT [RES] SHR S %CPU  %MEM     TIME+ ARGS                                                                                                                                                                
+14524 u0_a131      20   0 5.4G 114M  81M S  2.0   1.4   0:05.10 com.example.floatvideoplayer
+14904 root         20   0 2.2G  56M  34M R 28.0   0.7   0:43.14 test-ui /sdcard/Music/程响 - 人间烟火.mp3
+```
+mem: 60M vs 114M
+
+cpu: 38% vs 2.0%
+
+cpu 可以优化
+由于android有大量共享内存 
+android胜
+
