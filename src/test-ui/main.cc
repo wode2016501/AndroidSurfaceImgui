@@ -1306,19 +1306,37 @@ int main(int argc, char **argv)
                     fprintf(stderr, "[UI] Stop -> 0\n");
                 }
 
-                // ---- 进度条（占剩余宽度） ----
+                // ---- 时间 ----
+                // ---- 时间字符串 ----
+                char curBuf[32], durBuf[32];
+                double curSec = (double)gCurrentPosUs.load() / 1e6;
+                double durSec = (double)gDurationUs.load() / 1e6;
+                if (durSec <= 0.0)
+                    durSec = 1.0;
+                if (!dragging)
+                    dragValue = (float)curSec;
+
+                FormatTime(curSec, curBuf, sizeof(curBuf));
+                FormatTime(durSec, durBuf, sizeof(durBuf));
+                char timeText[80];
+                snprintf(timeText, sizeof(timeText), "%s / %s", curBuf, durBuf);
+
+                // 预估时间文字宽度
+                float timeW = ImGui::CalcTextSize(timeText).x + 8.0f;
+
+                // ---- 进度条（占剩余宽度，预留时间） ----
                 ImGui::SameLine(0, 8);
                 float used = ImGui::GetCursorScreenPos().x - barPos.x;
-                float sliderW = barSize.x - used - 8.0f;
+                float sliderW = barSize.x - used - timeW - 8.0f;
                 if (sliderW < 80.0f)
                     sliderW = 80.0f;
+
                 ImGui::SetNextItemWidth(sliderW);
                 ImGui::SliderFloat("##seek", &dragValue, 0.0f, (float)durSec, "",
                                    ImGuiSliderFlags_NoInput);
 
                 if (ImGui::IsItemActivated())
                     dragging = true;
-
                 if (ImGui::IsItemDeactivatedAfterEdit())
                 {
                     dragging = false;
@@ -1329,20 +1347,10 @@ int main(int argc, char **argv)
                     fprintf(stderr, "[UI] seek -> %.2f s\n", dragValue);
                 }
 
-                // ---- 时间 ----
+                // ---- 时间放进度条右边 ----
                 ImGui::SameLine(0, 8);
-                double curSec = (double)gCurrentPosUs.load() / 1e6;
-                double durSec = (double)gDurationUs.load() / 1e6;
-                if (durSec <= 0.0)
-                    durSec = 1.0;
-                if (!dragging)
-                    dragValue = (float)curSec;
-
-                char curBuf[32], durBuf[32];
-                FormatTime(curSec, curBuf, sizeof(curBuf));
-                FormatTime(durSec, durBuf, sizeof(durBuf));
                 ImGui::AlignTextToFramePadding();
-                ImGui::Text("%s / %s", curBuf, durBuf);
+                ImGui::TextUnformatted(timeText);
             }
             // ---------- 点击视频区域切换控制条 ----------
             ImGui::SetCursorScreenPos(videoOrigin);
