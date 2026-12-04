@@ -8,6 +8,7 @@
 5. 把 EGLImage 绑到 GL_TEXTURE_EXTERNAL_OES 上，用你的 OES 着色器画到 gVideoTextureId（FBO），最后 ImGui Image 显示这个 2D 纹理。
 
 问题就出在第 2~3 步：MTK 的 OMX 解码器在 Android 8 上无法从 ImageReader 的 Surface 分配到满足要求的图形缓冲区，start 就失败。
+如果你指的是音乐/视频播放器里的按钮，通常就是：⏸ 暂停、⏹ 停止。
 */
 #include "Global.h"
 #include "AImGui.h"
@@ -1122,6 +1123,57 @@ static void FormatTime(double sec, char *out, size_t outSize)
         snprintf(out, outSize, "%02d:%02d", m, s);
 }
 // ============================================================
+// 在文件里加这几个辅助函数（放在使用前）
+static void DrawPlayIcon(ImDrawList *dl, ImVec2 c, float s, ImU32 col)
+{
+    // 实心三角形 ▶
+    ImVec2 p1 = ImVec2(c.x - s * 0.45f, c.y - s * 0.65f);
+    ImVec2 p2 = ImVec2(c.x - s * 0.45f, c.y + s * 0.65f);
+    ImVec2 p3 = ImVec2(c.x + s * 0.65f, c.y);
+    dl->AddTriangleFilled(p1, p2, p3, col);
+}
+
+static void DrawPauseIcon(ImDrawList *dl, ImVec2 c, float s, ImU32 col)
+{
+    // 两条竖线 ⏸
+    float w = s * 0.35f;
+    float h = s * 1.3f;
+    dl->AddRectFilled(ImVec2(c.x - w * 1.2f, c.y - h * 0.5f),
+                      ImVec2(c.x - w * 0.2f, c.y + h * 0.5f), col);
+    dl->AddRectFilled(ImVec2(c.x + w * 0.2f, c.y - h * 0.5f),
+                      ImVec2(c.x + w * 1.2f, c.y + h * 0.5f), col);
+}
+
+static void DrawStopIcon(ImDrawList *dl, ImVec2 c, float s, ImU32 col)
+{
+    // 方块 ⏹
+    float h = s * 0.55f;
+    dl->AddRectFilled(ImVec2(c.x - h, c.y - h), ImVec2(c.x + h, c.y + h), col);
+}
+
+// 通用：画一个带图标的按钮
+static bool IconButton(const char *id, bool isPlayIcon, bool isPauseIcon,
+                       bool isStopIcon, ImVec2 size)
+{
+    bool pressed = ImGui::Button(id, size);
+    ImVec2 mn = ImGui::GetItemRectMin();
+    ImVec2 mx = ImGui::GetItemRectMax();
+    ImVec2 c((mn.x + mx.x) * 0.5f, (mn.y + mx.y) * 0.5f);
+    float w = mx.x - mn.x;
+    float h = mx.y - mn.y;
+    float s = (w < h ? w : h) * 0.35f;
+   // float s = ImMin(mx.x - mn.x, mx.y - mn.y) * 0.35f;
+    ImU32 col = ImGui::GetColorU32(ImGuiCol_Text);
+
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    if (isPlayIcon)
+        DrawPlayIcon(dl, c, s, col);
+    if (isPauseIcon)
+        DrawPauseIcon(dl, c, s, col);
+    if (isStopIcon)
+        DrawStopIcon(dl, c, s, col);
+    return pressed;
+}
 // 主渲染循环
 // ============================================================
 int main(int argc, char **argv)
@@ -1217,7 +1269,26 @@ int main(int argc, char **argv)
 
                 // ---- Pause / Play ----
                 float btnW = 64.0f;
-                if (ImGui::Button(gPaused ? "Play" : "Pause", ImVec2(btnW, 0)))
+                /*
+                如果你指的是音乐/视频播放器里的按钮，通常就是：⏸ 暂停、⏹ 停止。
+                播放符号/字符：
+
+· ▶ 播放（实心三角）
+· ▷ 播放（空心三角）
+· ⏵ 播放按钮
+· ⏯ 播放/暂停切换
+· ⏩ 快进
+· ⏪ 快退
+
+可直接复制：
+▶ ⏵ ⏯
+
+播放器常用组合：
+⏮ ⏪ ⏯ ⏩ ⏭
+                */
+
+                // ---- Play / Pause ----
+                if (IconButton("##playpause", !gPaused, gPaused, false, ImVec2(btnW, 0)))
                 {
                     gPaused = !gPaused;
                     fprintf(stderr, "[UI] %s\n", gPaused ? "Pause" : "Play");
@@ -1225,7 +1296,7 @@ int main(int argc, char **argv)
 
                 // ---- Stop ----
                 ImGui::SameLine(0, 4);
-                if (ImGui::Button("Stop", ImVec2(btnW, 0)))
+                if (IconButton("##stop", false, false, true, ImVec2(btnW, 0)))
                 {
                     gPaused = true;
                     gSeekVideoUs = 0;
