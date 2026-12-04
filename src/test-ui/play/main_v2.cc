@@ -336,8 +336,6 @@ static void *audio_thread_func(void *arg)
 {
     // fprintf(stderr, "[音频线程] 启动...\n");
     AudioThreadArgs *args = (AudioThreadArgs *)arg;
-
-    // int extractorFd = dup(args->fd);
     int extractorFd = open(videoPath, O_RDONLY);
     AMediaExtractor *audioExtractor = AMediaExtractor_new();
     AMediaExtractor_setDataSourceFd(audioExtractor, extractorFd, 0, args->fileSize);
@@ -1471,25 +1469,23 @@ int main(int argc, char **argv)
     static bool dragging = false;
     static float dragValue = 0.0f;
 
-        ImGuiIO &io = ImGui::GetIO();
-        ImFontConfig cfg;
-        cfg.FontNo = 2; // 简体中文 face
-        ImFont *font = io.Fonts->AddFontFromFileTTF(
-            "/system/fonts/NotoSansCJK-Regular.ttc",
-            24.0f, &cfg,
-            io.Fonts->GetGlyphRangesChineseFull());
-        if (font)
-        {
-            io.FontDefault = font;
-            fprintf(stderr, "[字体] 加载成功\n");
-        }
-        else
-        {
-            fprintf(stderr, "[-] 字体加载失败\n");
-        }
-
-        
-    
+    ImGuiIO &io = ImGui::GetIO();
+    ImFontConfig cfg;
+    cfg.FontNo = 2; // 简体中文 face
+    ImFont *font = io.Fonts->AddFontFromFileTTF(
+        "/system/fonts/NotoSansCJK-Regular.ttc",
+        24.0f, &cfg,
+        io.Fonts->GetGlyphRangesChineseFull());
+    if (font)
+    {
+        io.FontDefault = font;
+        fprintf(stderr, "[字体] 加载成功\n");
+    }
+    else
+    {
+        fprintf(stderr, "[-] 字体加载失败\n");
+    }
+    bool uboot = true;
 
     while (state && pthcount)
     {
@@ -1499,12 +1495,16 @@ int main(int argc, char **argv)
             ImGui::ShowDemoWindow(&showDemoWindow);
 
         {
-
-            ImGui::SetNextWindowSize(ImVec2(720, 480), ImGuiCond_FirstUseEver);
+            if (uboot)
+            {
+                ImGui::SetNextWindowSize(ImVec2(720, 480), ImGuiCond_FirstUseEver);
+                uboot = false;
+            }
             ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
             // ImGui::Begin(videoPath, &state);
             ImGui::Begin(videoPath, &state,
                          ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+            
             // 记录视频区域左上角，控制条要用
             ImVec2 videoOrigin = ImGui::GetCursorScreenPos();
             ImVec2 avail = ImGui::GetContentRegionAvail();
@@ -1581,15 +1581,14 @@ int main(int argc, char **argv)
                             ImVec2 sz = ImGui::CalcTextSize(text);
                             ImVec2 pos(centerX - sz.x * scale * 0.5f, y);
                             // 阴影
-                            for (int dx = -1; dx <= 1; dx++)
+                            /*for (int dx = -1; dx <= 1; dx++)
                                 for (int dy = -1; dy <= 1; dy++)
                                     if (dx || dy)
-                           //             dl->AddText(pos, color, text);
-                            dl->AddText(io.FontDefault, io.FontDefault->FontSize * scale,
-                                        ImVec2(pos.x + dx, pos.y + dy),
-                                        shadow, text);
+                                        dl->AddText(io.FontDefault, io.FontDefault->LegacySize * scale * scale,
+                                                    ImVec2(pos.x + dx, pos.y + dy),
+                                                    shadow, text);*/
                             // 主体
-                            dl->AddText(io.FontDefault, io.FontDefault->FontSize * scale,
+                            dl->AddText(io.FontDefault, io.FontDefault->LegacySize * scale,
                                         pos, color, text);
                         };
 
@@ -1695,6 +1694,7 @@ int main(int argc, char **argv)
             if (ImGui::InvisibleButton("##video_click", avail))
                 showControls = !showControls;
             ImGui::End();
+            ImGui::PopStyleVar(); // ★ 加这一行
         }
 
         if (showAnotherWindow)
@@ -1704,6 +1704,7 @@ int main(int argc, char **argv)
             if (ImGui::Button("Close Me"))
                 showAnotherWindow = false;
             ImGui::End();
+            ImGui::PopStyleVar(); // ★ 加这一行
         }
 
         imgui.EndFrame();
