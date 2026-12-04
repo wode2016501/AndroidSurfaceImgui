@@ -321,7 +321,7 @@ struct AudioThreadArgs
 
 static void *audio_thread_func(void *arg)
 {
-    fprintf(stderr, "[音频线程] 启动...\n");
+    //fprintf(stderr, "[音频线程] 启动...\n");
     AudioThreadArgs *args = (AudioThreadArgs *)arg;
 
     // int extractorFd = dup(args->fd);
@@ -338,7 +338,7 @@ static void *audio_thread_func(void *arg)
         AMediaFormat_getString(fmt, AMEDIAFORMAT_KEY_MIME, &mime);
         if (mime && strncmp(mime, "audio/", 6) == 0)
         {
-            printf("[音频] 发现音频轨道: %s\n", mime);
+            // printf("[音频] 发现音频轨道: %s\n", mime);
             audioTrackIdx = i;
             AMediaExtractor_selectTrack(audioExtractor, i);
             AMediaFormat_delete(fmt);
@@ -346,7 +346,7 @@ static void *audio_thread_func(void *arg)
         }
         AMediaFormat_delete(fmt);
     }
-    printf("[音频] 轨道数: %d, 选中音频轨道: %d\n", numTracks, audioTrackIdx);
+    //printf("[音频] 轨道数: %d, 选中音频轨道: %d\n", numTracks, audioTrackIdx);
 
     if (audioTrackIdx == -1)
     {
@@ -376,7 +376,7 @@ static void *audio_thread_func(void *arg)
         int64_t seekTo = gSeekAudioUs.exchange(-1);
         if (seekTo >= 0)
         {
-            fprintf(stderr, "[音频] seek -> %.3f s\n", seekTo / 1e6);
+           // printf( "[音频] 快进 -> %.3f s\n", seekTo / 1e6);
             AMediaCodec_flush(audioCodec);
             AMediaExtractor_seekTo(audioExtractor, seekTo, AMEDIAEXTRACTOR_SEEK_CLOSEST_SYNC);
             audioInputEOS = false;
@@ -446,6 +446,7 @@ static void *audio_thread_func(void *arg)
                 fprintf(stderr, "[音频输出] 结束\n");
                 audioOutputEOS = true;
             }
+            gCurrentPosUs = aInfo.presentationTimeUs; // ★ 更新播放位置
 
             if (!slReady)
             {
@@ -533,7 +534,7 @@ static void *audio_thread_func(void *arg)
 // ============================================================
 static void *video_decode_thread_func(void *arg)
 {
-    fprintf(stderr, "[视频解码线程] 启动...\n");
+  //  fprintf(stderr, "[视频解码线程] 启动...\n");
     if (videoCodec == nullptr)
     {
         fprintf(stderr, "[-] videoCodec is nullptr\n");
@@ -559,7 +560,7 @@ static void *video_decode_thread_func(void *arg)
         AMediaFormat_getString(fmt, AMEDIAFORMAT_KEY_MIME, &mime);
         if (mime && strncmp(mime, "video/", 6) == 0)
         {
-            printf("[视频] 发现视频轨道: %s\n", mime);
+            // printf("[视频] 发现视频轨道: %s\n", mime);
             videoTrackIdx = i;
             AMediaExtractor_selectTrack(videoExtractor, i);
             AMediaFormat_delete(fmt);
@@ -594,7 +595,7 @@ static void *video_decode_thread_func(void *arg)
         int64_t seekTo = gSeekVideoUs.exchange(-1);
         if (seekTo >= 0)
         {
-            fprintf(stderr, "[视频] seek -> %.3f s", seekTo / 1e6);
+          //  fprintf(stderr, "[视频] seek -> %.3f s", seekTo / 1e6);
             AMediaCodec_flush(videoCodec);
             AMediaExtractor_seekTo(videoExtractor, seekTo, AMEDIAEXTRACTOR_SEEK_CLOSEST_SYNC);
             videoInputEOS = false;
@@ -751,7 +752,7 @@ static void initVideoTextures()
     glBindVertexArray(0);
 
     gTexturesInited = true;
-    fprintf(stderr, "[GL] 视频纹理/Shader 初始化完成 (%dx%d)\n", video_width, video_height);
+    //fprintf(stderr, "[GL] 视频纹理/Shader 初始化完成 (%dx%d)\n", video_width, video_height);
 }
 
 // ============================================================
@@ -930,13 +931,13 @@ static void InitVideoPlayer(const char *video_path)
                     video_height = h;
                 }
                 videoCodec = AMediaCodec_createDecoderByType(mime);
-                fprintf(stderr, "[探测] 视频 %s %dx%d\n", mime, video_width, video_height);
+               // fprintf(stderr, "[探测] 视频 %s %dx%d\n", mime, video_width, video_height);
             }
             else if (mime && strncmp(mime, "audio/", 6) == 0 && audioFormat == nullptr)
             {
                 audioFormat = fmt;
                 audioCodec = AMediaCodec_createDecoderByType(mime);
-                fprintf(stderr, "[探测] 音频 %s\n", mime);
+               // fprintf(stderr, "[探测] 音频 %s\n", mime);
             }
             else
             {
@@ -946,7 +947,7 @@ static void InitVideoPlayer(const char *video_path)
         AMediaExtractor_delete(probe);
     }
 
-    fprintf(stderr, "[播放器] 时长 %.2f 秒\n", gDurationUs.load() / 1e6);
+    printf("[播放器] 时长 %.2f 秒\n", gDurationUs.load() / 1e6);
 
     // ---------- ImageReader ----------
     media_status_t st = AImageReader_newWithUsage(
@@ -958,7 +959,7 @@ static void InitVideoPlayer(const char *video_path)
         return;
     }
     AImageReader_getWindow(gImageReader, &gReaderWindow);
-    fprintf(stderr, "[Init] gReaderWindow = %p\n", (void *)gReaderWindow);
+    //fprintf(stderr, "[Init] gReaderWindow = %p\n", (void *)gReaderWindow);
     if (!gReaderWindow)
     {
         fprintf(stderr, "[-] gReaderWindow == nullptr\n");
@@ -980,7 +981,7 @@ static void InitVideoPlayer(const char *video_path)
         AMediaFormat_delete(videoFormat);
         videoFormat = nullptr;
     }
-    printf("[播放器] 视频解码器已创建: videoCodec=%d,%d\n", videoCodec, cs);
+    //printf("[播放器] 视频解码器已创建: videoCodec=%d,%d\n", videoCodec, cs);
 
     // ---------- Audio codec ----------
     if (audioCodec && audioFormat)
@@ -995,7 +996,7 @@ static void InitVideoPlayer(const char *video_path)
         AMediaFormat_delete(audioFormat);
         audioFormat = nullptr;
     }
-    printf("[播放器] 音频解码器已创建: audioCodec=%d,%d\n", audioCodec, cs);
+    //printf("[播放器] 音频解码器已创建: audioCodec=%d,%d\n", audioCodec, cs);
     if (videoCodec)
     {
         st = AMediaCodec_start(videoCodec);
@@ -1046,7 +1047,7 @@ static void InitVideoPlayer(const char *video_path)
     }
 
     gPlayerInited = true;
-    fprintf(stderr, "[播放器] 初始化完成: %s\n", video_path);
+    //fprintf(stderr, "[播放器] 初始化完成: %s\n", video_path);
 }
 
 static void ShutdownVideoPlayer()
@@ -1196,7 +1197,7 @@ static bool IconButton(const char *id, bool isPlayIcon, bool isPauseIcon,
 int main(int argc, char **argv)
 {
     static bool showControls = true;
-    printf("--- Player start (Win10 style) ---\n\n");
+    printf("--- Player start (Win10 style) ---\n");
     if (argc < 2)
     {
         fprintf(stderr, "usage: %s <video>\n", argv[0]);
@@ -1344,7 +1345,7 @@ int main(int argc, char **argv)
                     gSeekVideoUs = targetUs;
                     gSeekAudioUs = targetUs;
                     gCurrentPosUs = targetUs;
-                    fprintf(stderr, "[UI] seek -> %.2f s\n", dragValue);
+                    fprintf(stderr, "转到 -> %.2f s\n", dragValue);
                 }
 
                 // ---- 时间放进度条右边 ----

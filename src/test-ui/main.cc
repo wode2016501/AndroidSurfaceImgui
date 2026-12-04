@@ -110,6 +110,19 @@ static bool gVideoThreadRunning = false;
 static int gVideoFd = -1;
 const char *videoPath = nullptr;
 // ============================================================
+// 字幕/歌词
+// ============================================================
+struct SubtitleLine
+{
+    int64_t startUs;
+    int64_t endUs; // LRC 没有结束时间，用下一条的 start 或 start+5s
+    std::string text;
+};
+
+static std::vector<SubtitleLine> gSubtitles;
+static std::mutex gSubMutex;
+static bool gSubtitleEnabled = true;
+// ============================================================
 // 着色器（Y 翻转只在这里做一次）
 // ============================================================
 static const char *OES_VERTEX_SHADER = R"glsl(
@@ -321,7 +334,7 @@ struct AudioThreadArgs
 
 static void *audio_thread_func(void *arg)
 {
-    fprintf(stderr, "[音频线程] 启动...\n");
+    // fprintf(stderr, "[音频线程] 启动...\n");
     AudioThreadArgs *args = (AudioThreadArgs *)arg;
 
     // int extractorFd = dup(args->fd);
@@ -338,7 +351,7 @@ static void *audio_thread_func(void *arg)
         AMediaFormat_getString(fmt, AMEDIAFORMAT_KEY_MIME, &mime);
         if (mime && strncmp(mime, "audio/", 6) == 0)
         {
-            printf("[音频] 发现音频轨道: %s\n", mime);
+            // printf("[音频] 发现音频轨道: %s\n", mime);
             audioTrackIdx = i;
             AMediaExtractor_selectTrack(audioExtractor, i);
             AMediaFormat_delete(fmt);
@@ -346,7 +359,7 @@ static void *audio_thread_func(void *arg)
         }
         AMediaFormat_delete(fmt);
     }
-    printf("[音频] 轨道数: %d, 选中音频轨道: %d\n", numTracks, audioTrackIdx);
+    // printf("[音频] 轨道数: %d, 选中音频轨道: %d\n", numTracks, audioTrackIdx);
 
     if (audioTrackIdx == -1)
     {
@@ -376,7 +389,7 @@ static void *audio_thread_func(void *arg)
         int64_t seekTo = gSeekAudioUs.exchange(-1);
         if (seekTo >= 0)
         {
-            fprintf(stderr, "[音频] seek -> %.3f s\n", seekTo / 1e6);
+            // printf( "[音频] 快进 -> %.3f s\n", seekTo / 1e6);
             AMediaCodec_flush(audioCodec);
             AMediaExtractor_seekTo(audioExtractor, seekTo, AMEDIAEXTRACTOR_SEEK_CLOSEST_SYNC);
             audioInputEOS = false;
@@ -446,6 +459,7 @@ static void *audio_thread_func(void *arg)
                 fprintf(stderr, "[音频输出] 结束\n");
                 audioOutputEOS = true;
             }
+            gCurrentPosUs = aInfo.presentationTimeUs; // ★ 更新播放位置
 
             if (!slReady)
             {
@@ -533,7 +547,7 @@ static void *audio_thread_func(void *arg)
 // ============================================================
 static void *video_decode_thread_func(void *arg)
 {
-    fprintf(stderr, "[视频解码线程] 启动...\n");
+    //  fprintf(stderr, "[视频解码线程] 启动...\n");
     if (videoCodec == nullptr)
     {
         fprintf(stderr, "[-] videoCodec is nullptr\n");
@@ -559,7 +573,7 @@ static void *video_decode_thread_func(void *arg)
         AMediaFormat_getString(fmt, AMEDIAFORMAT_KEY_MIME, &mime);
         if (mime && strncmp(mime, "video/", 6) == 0)
         {
-            printf("[视频] 发现视频轨道: %s\n", mime);
+            // printf("[视频] 发现视频轨道: %s\n", mime);
             videoTrackIdx = i;
             AMediaExtractor_selectTrack(videoExtractor, i);
             AMediaFormat_delete(fmt);
@@ -594,7 +608,7 @@ static void *video_decode_thread_func(void *arg)
         int64_t seekTo = gSeekVideoUs.exchange(-1);
         if (seekTo >= 0)
         {
-            fprintf(stderr, "[视频] seek -> %.3f s", seekTo / 1e6);
+            //  fprintf(stderr, "[视频] seek -> %.3f s", seekTo / 1e6);
             AMediaCodec_flush(videoCodec);
             AMediaExtractor_seekTo(videoExtractor, seekTo, AMEDIAEXTRACTOR_SEEK_CLOSEST_SYNC);
             videoInputEOS = false;
@@ -751,7 +765,7 @@ static void initVideoTextures()
     glBindVertexArray(0);
 
     gTexturesInited = true;
-    fprintf(stderr, "[GL] 视频纹理/Shader 初始化完成 (%dx%d)\n", video_width, video_height);
+    // fprintf(stderr, "[GL] 视频纹理/Shader 初始化完成 (%dx%d)\n", video_width, video_height);
 }
 
 // ============================================================
@@ -930,13 +944,13 @@ static void InitVideoPlayer(const char *video_path)
                     video_height = h;
                 }
                 videoCodec = AMediaCodec_createDecoderByType(mime);
-                fprintf(stderr, "[探测] 视频 %s %dx%d\n", mime, video_width, video_height);
+                // fprintf(stderr, "[探测] 视频 %s %dx%d\n", mime, video_width, video_height);
             }
             else if (mime && strncmp(mime, "audio/", 6) == 0 && audioFormat == nullptr)
             {
                 audioFormat = fmt;
                 audioCodec = AMediaCodec_createDecoderByType(mime);
-                fprintf(stderr, "[探测] 音频 %s\n", mime);
+                // fprintf(stderr, "[探测] 音频 %s\n", mime);
             }
             else
             {
@@ -946,7 +960,7 @@ static void InitVideoPlayer(const char *video_path)
         AMediaExtractor_delete(probe);
     }
 
-    fprintf(stderr, "[播放器] 时长 %.2f 秒\n", gDurationUs.load() / 1e6);
+    printf("[播放器] 时长 %.2f 秒\n", gDurationUs.load() / 1e6);
 
     // ---------- ImageReader ----------
     media_status_t st = AImageReader_newWithUsage(
@@ -958,7 +972,7 @@ static void InitVideoPlayer(const char *video_path)
         return;
     }
     AImageReader_getWindow(gImageReader, &gReaderWindow);
-    fprintf(stderr, "[Init] gReaderWindow = %p\n", (void *)gReaderWindow);
+    // fprintf(stderr, "[Init] gReaderWindow = %p\n", (void *)gReaderWindow);
     if (!gReaderWindow)
     {
         fprintf(stderr, "[-] gReaderWindow == nullptr\n");
@@ -980,7 +994,7 @@ static void InitVideoPlayer(const char *video_path)
         AMediaFormat_delete(videoFormat);
         videoFormat = nullptr;
     }
-    printf("[播放器] 视频解码器已创建: videoCodec=%d,%d\n", videoCodec, cs);
+    // printf("[播放器] 视频解码器已创建: videoCodec=%d,%d\n", videoCodec, cs);
 
     // ---------- Audio codec ----------
     if (audioCodec && audioFormat)
@@ -995,7 +1009,7 @@ static void InitVideoPlayer(const char *video_path)
         AMediaFormat_delete(audioFormat);
         audioFormat = nullptr;
     }
-    printf("[播放器] 音频解码器已创建: audioCodec=%d,%d\n", audioCodec, cs);
+    // printf("[播放器] 音频解码器已创建: audioCodec=%d,%d\n", audioCodec, cs);
     if (videoCodec)
     {
         st = AMediaCodec_start(videoCodec);
@@ -1046,7 +1060,7 @@ static void InitVideoPlayer(const char *video_path)
     }
 
     gPlayerInited = true;
-    fprintf(stderr, "[播放器] 初始化完成: %s\n", video_path);
+    // fprintf(stderr, "[播放器] 初始化完成: %s\n", video_path);
 }
 
 static void ShutdownVideoPlayer()
@@ -1191,12 +1205,212 @@ static bool IconButton(const char *id, bool isPlayIcon, bool isPauseIcon,
         DrawStopIcon(dl, c, s, col);
     return pressed;
 }
+
+// 解析 LRC： [mm:ss.xx] 或 [mm:ss.xxx] 文本
+static void LoadLRC(const char *path)
+{
+    FILE *fp = fopen(path, "r");
+    if (!fp)
+    {
+        fprintf(stderr, "[-] 无法打开 LRC: %s\n", path);
+        return;
+    }
+
+    std::vector<SubtitleLine> lines;
+    char buf[1024];
+    while (fgets(buf, sizeof(buf), fp))
+    {
+        // 跳过空行和元信息 [ti:] [ar:] [al:] [by:]
+        if (buf[0] != '[')
+            continue;
+        if (buf[1] == 't' || buf[1] == 'a' || buf[1] == 'b')
+            continue;
+
+        // 找所有 [mm:ss.xx] 前缀（一行可能有多时间标签）
+        std::vector<int64_t> times;
+        char *p = buf;
+        while (*p == '[')
+        {
+            int m = 0, s = 0, ms = 0;
+            if (sscanf(p, "[%d:%d.%d]", &m, &s, &ms) == 3)
+            {
+                // ms 可能是 2 位（百分秒）或 3 位（毫秒）
+                int msDigits = 0;
+                const char *dot = strchr(p, '.');
+                if (dot)
+                {
+                    const char *q = dot + 1;
+                    while (*q >= '0' && *q <= '9')
+                    {
+                        msDigits++;
+                        q++;
+                    }
+                }
+                if (msDigits == 2)
+                    ms *= 10;
+                times.push_back((int64_t)m * 60 * 1000000ll + (int64_t)s * 1000000ll + (int64_t)ms * 1000ll);
+                p = strchr(p, ']');
+                if (!p)
+                    break;
+                p++;
+            }
+            else
+            {
+                break;
+            }
+        }
+        if (times.empty())
+            continue;
+
+        // 剩下的部分是文本
+        std::string text(p ? p : "");
+        // 去掉尾部换行
+        while (!text.empty() && (text.back() == '\n' || text.back() == '\r'))
+            text.pop_back();
+        if (text.empty())
+            continue;
+
+        for (auto t : times)
+            lines.push_back({t, 0, text});
+    }
+    fclose(fp);
+
+    // 排序
+    std::sort(lines.begin(), lines.end(),
+              [](const SubtitleLine &a, const SubtitleLine &b)
+              { return a.startUs < b.startUs; });
+
+    // LRC 没有结束时间：用下一条的 start 作为结束，最后一条给 5 秒
+    for (size_t i = 0; i < lines.size(); i++)
+    {
+        if (i + 1 < lines.size())
+            lines[i].endUs = lines[i + 1].startUs;
+        else
+            lines[i].endUs = lines[i].startUs + 5 * 1000000ll;
+    }
+
+    {
+        std::lock_guard<std::mutex> lk(gSubMutex);
+        gSubtitles = std::move(lines);
+    }
+    fprintf(stderr, "[字幕] LRC 加载 %zu 行: %s\n", gSubtitles.size(), path);
+}
+
+// 解析 SRT： 00:00:01,000 --> 00:00:04,000  文本
+static int64_t ParseSrtTime(const char *s)
+{
+    int h = 0, m = 0, sec = 0, ms = 0;
+    if (sscanf(s, "%d:%d:%d,%d", &h, &m, &sec, &ms) != 4)
+        return -1;
+    return (int64_t)h * 3600 * 1000000ll + (int64_t)m * 60 * 1000000ll +
+           (int64_t)sec * 1000000ll + (int64_t)ms * 1000ll;
+}
+
+static void LoadSRT(const char *path)
+{
+    FILE *fp = fopen(path, "r");
+    if (!fp)
+    {
+        fprintf(stderr, "[-] 无法打开 SRT: %s\n", path);
+        return;
+    }
+
+    std::vector<SubtitleLine> lines;
+    char buf[2048];
+    int64_t curStart = -1, curEnd = -1;
+    std::string curText;
+
+    auto flush = [&]()
+    {
+        if (curStart >= 0 && !curText.empty())
+            lines.push_back({curStart, curEnd, curText});
+        curStart = curEnd = -1;
+        curText.clear();
+    };
+
+    while (fgets(buf, sizeof(buf), fp))
+    {
+        // 去掉尾部换行
+        std::string line(buf);
+        while (!line.empty() && (line.back() == '\n' || line.back() == '\r'))
+            line.pop_back();
+
+        if (line.empty())
+        {
+            flush();
+            continue;
+        }
+
+        // 时间行： 00:00:01,000 --> 00:00:04,000
+        if (line.find("-->") != std::string::npos)
+        {
+            char t1[32] = {0}, t2[32] = {0};
+            if (sscanf(line.c_str(), "%31s --> %31s", t1, t2) == 2)
+            {
+                curStart = ParseSrtTime(t1);
+                curEnd = ParseSrtTime(t2);
+            }
+        }
+        else if (curStart >= 0)
+        {
+            if (!curText.empty())
+                curText += "\n";
+            curText += line;
+        }
+        // 否则是序号行，忽略
+    }
+    flush();
+    fclose(fp);
+
+    std::sort(lines.begin(), lines.end(),
+              [](const SubtitleLine &a, const SubtitleLine &b)
+              { return a.startUs < b.startUs; });
+
+    {
+        std::lock_guard<std::mutex> lk(gSubMutex);
+        gSubtitles = std::move(lines);
+    }
+    fprintf(stderr, "[字幕] SRT 加载 %zu 行: %s\n", gSubtitles.size(), path);
+}
+
+static void LoadSubtitle(const char *path)
+{
+    const char *ext = strrchr(path, '.');
+    if (!ext)
+        return;
+    if (strcasecmp(ext, ".lrc") == 0)
+        LoadLRC(path);
+    else if (strcasecmp(ext, ".srt") == 0)
+        LoadSRT(path);
+    else
+        fprintf(stderr, "[-] 不支持的字幕格式: %s\n", ext);
+}
+
+// 返回当前时间对应的字幕文本；没有则返回空
+static std::string GetCurrentSubtitle(int64_t posUs)
+{
+    std::lock_guard<std::mutex> lk(gSubMutex);
+    if (gSubtitles.empty())
+        return "";
+
+    // 二分找最后一个 startUs <= posUs 的行
+    auto it = std::upper_bound(gSubtitles.begin(), gSubtitles.end(), posUs,
+                               [](int64_t t, const SubtitleLine &s)
+                               { return t < s.startUs; });
+    if (it == gSubtitles.begin())
+        return "";
+    --it;
+
+    if (posUs >= it->startUs && posUs < it->endUs)
+        return it->text;
+    return "";
+}
 // 主渲染循环
 // ============================================================
 int main(int argc, char **argv)
 {
     static bool showControls = true;
-    printf("--- Player start (Win10 style) ---\n\n");
+    printf("--- Player start (Win10 style) ---\n");
     if (argc < 2)
     {
         fprintf(stderr, "usage: %s <video>\n", argv[0]);
@@ -1226,18 +1440,61 @@ int main(int argc, char **argv)
 
     videoPath = argv[1];
     InitVideoPlayer(videoPath);
-
+    // 字幕文件：同目录同名 .lrc / .srt
+    {
+        char subPath[512];
+        const char *dot = strrchr(videoPath, '.');
+        if (dot)
+        {
+            size_t baseLen = dot - videoPath;
+            // 优先 .lrc
+            snprintf(subPath, sizeof(subPath), "%.*s.lrc", (int)baseLen, videoPath);
+            FILE *f = fopen(subPath, "r");
+            if (f)
+            {
+                fclose(f);
+                LoadSubtitle(subPath);
+            }
+            else
+            {
+                snprintf(subPath, sizeof(subPath), "%.*s.srt", (int)baseLen, videoPath);
+                f = fopen(subPath, "r");
+                if (f)
+                {
+                    fclose(f);
+                    LoadSubtitle(subPath);
+                }
+            }
+        }
+    }
     // ★ 进度条拖动状态
     static bool dragging = false;
     static float dragValue = 0.0f;
 
-    // ImGui::Begin(videoPath, &state);
+        ImGuiIO &io = ImGui::GetIO();
+        ImFontConfig cfg;
+        cfg.FontNo = 2; // 简体中文 face
+        ImFont *font = io.Fonts->AddFontFromFileTTF(
+            "/system/fonts/NotoSansCJK-Regular.ttc",
+            24.0f, &cfg,
+            io.Fonts->GetGlyphRangesChineseFull());
+        if (font)
+        {
+            io.FontDefault = font;
+            fprintf(stderr, "[字体] 加载成功\n");
+        }
+        else
+        {
+            fprintf(stderr, "[-] 字体加载失败\n");
+        }
+
+        
+    
 
     while (state && pthcount)
     {
         updateVideoTextureForImGui();
         imgui.BeginFrame();
-
         if (showDemoWindow)
             ImGui::ShowDemoWindow(&showDemoWindow);
 
@@ -1246,7 +1503,7 @@ int main(int argc, char **argv)
             ImGui::SetNextWindowSize(ImVec2(720, 480), ImGuiCond_FirstUseEver);
             ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
             // ImGui::Begin(videoPath, &state);
-            ImGui::Begin(videoPath, &state,
+            ImGui::Begin("字体" /*videoPath*/, &state,
                          ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
             // 记录视频区域左上角，控制条要用
             ImVec2 videoOrigin = ImGui::GetCursorScreenPos();
@@ -1258,17 +1515,95 @@ int main(int argc, char **argv)
                 // avail.y = std::max(60.0f, avail.y - 90.0f); // 给控制条留空间
                 ImGui::Image((ImTextureID)(intptr_t)gVideoTextureId,
                              avail, ImVec2(0, 0), ImVec2(1, 1));
-                // ImGui::SetCursorScreenPos(cursor);
-                /*if (ImGui::InvisibleButton("##video_click", avail))
-                {
-                    showControls = !showControls;
-                }*/
             }
             else
             {
                 ImGui::TextDisabled("Loading video stream...");
             }
 
+            // ---------- 字幕/歌词叠加 ----------
+            // ---------- 字幕/歌词叠加（三行，中间高亮） ----------
+            if (gSubtitleEnabled && gVideoTextureId != 0)
+            {
+                // 找当前行索引
+                int curIdx = -1;
+                {
+                    std::lock_guard<std::mutex> lk(gSubMutex);
+                    if (!gSubtitles.empty())
+                    {
+                        int64_t posUs = gCurrentPosUs.load();
+                        auto it = std::upper_bound(gSubtitles.begin(), gSubtitles.end(), posUs,
+                                                   [](int64_t t, const SubtitleLine &s)
+                                                   { return t < s.startUs; });
+                        if (it != gSubtitles.begin())
+                        {
+                            --it;
+                            if (posUs >= it->startUs && posUs < it->endUs)
+                                curIdx = (int)(it - gSubtitles.begin());
+                        }
+                    }
+
+                    if (curIdx >= 0)
+                    {
+                        ImDrawList *dl = ImGui::GetWindowDrawList();
+
+                        // 三行内容
+                        const char *prevText = (curIdx > 0) ? gSubtitles[curIdx - 1].text.c_str() : "";
+                        const char *curText = gSubtitles[curIdx].text.c_str();
+                        const char *nextText = (curIdx + 1 < (int)gSubtitles.size())
+                                                   ? gSubtitles[curIdx + 1].text.c_str()
+                                                   : "";
+
+                        // 字体与行高
+                        ImGuiIO &io = ImGui::GetIO();
+                        float lineH = ImGui::GetTextLineHeight();
+                        float pad = 6.0f;
+                        float totalH = lineH * 3 + pad * 2;
+
+                        // 底部基准：视频底部上方
+                        float bottomMargin = showControls ? 40.0f : 12.0f;
+                        float baseY = videoOrigin.y + avail.y - totalH - bottomMargin;
+                        float centerX = videoOrigin.x + avail.x * 0.5f;
+
+                        // 颜色
+                        ImU32 colPrev = IM_COL32(180, 180, 180, 220); // 灰
+                        ImU32 colCur = IM_COL32(255, 220, 0, 255);    // 黄
+                        ImU32 colNext = IM_COL32(180, 180, 180, 220); // 灰
+                        ImU32 shadow = IM_COL32(0, 0, 0, 220);
+
+                        auto drawCentered = [&](const char *text, ImU32 color, float y, float scale)
+                        {
+                            if (!text || !*text)
+                            {
+                                // fprintf(stderr, "[字幕] drawCentered: text is null or empty\n");
+                                return;
+                            }
+                            ImVec2 sz = ImGui::CalcTextSize(text);
+                            ImVec2 pos(centerX - sz.x * scale * 0.5f, y);
+                            // 阴影
+                            for (int dx = -1; dx <= 1; dx++)
+                                for (int dy = -1; dy <= 1; dy++)
+                                    if (dx || dy)
+                           //             dl->AddText(pos, color, text);
+                            dl->AddText(io.FontDefault, io.FontDefault->FontSize * scale,
+                                        ImVec2(pos.x + dx, pos.y + dy),
+                                        shadow, text);
+                            // 主体
+                            dl->AddText(io.FontDefault, io.FontDefault->FontSize * scale,
+                                        pos, color, text);
+                        };
+
+                        // 上一行
+                        drawCentered(prevText, colPrev, baseY, 1.0f);
+                        // 当前行（放大 + 高亮）
+                        drawCentered(curText, colCur,
+                                     baseY + lineH + pad, 1.25f);
+                        // 下一行
+                        drawCentered(nextText, colNext,
+                                     baseY + lineH * 2 + pad * 2 + 6.0f, 1.0f);
+                    }
+                }
+            }
             if (showControls)
             {
                 const float barH = 36.0f;
@@ -1305,7 +1640,10 @@ int main(int argc, char **argv)
                     dragValue = 0.0f;
                     fprintf(stderr, "[UI] Stop -> 0\n");
                 }
-
+                //
+                ImGui::SameLine(0, 4);
+                if (ImGui::Button(gSubtitleEnabled ? "Sub" : "SubOff", ImVec2(48, 0)))
+                    gSubtitleEnabled = !gSubtitleEnabled;
                 // ---- 时间 ----
                 // ---- 时间字符串 ----
                 char curBuf[32], durBuf[32];
@@ -1344,7 +1682,7 @@ int main(int argc, char **argv)
                     gSeekVideoUs = targetUs;
                     gSeekAudioUs = targetUs;
                     gCurrentPosUs = targetUs;
-                    fprintf(stderr, "[UI] seek -> %.2f s\n", dragValue);
+                    fprintf(stderr, "转到 -> %.2f s\n", dragValue);
                 }
 
                 // ---- 时间放进度条右边 ----
@@ -1356,69 +1694,6 @@ int main(int argc, char **argv)
             ImGui::SetCursorScreenPos(videoOrigin);
             if (ImGui::InvisibleButton("##video_click", avail))
                 showControls = !showControls;
-            // ---------- 控制条（overlay 浮在底部，一行） ----------
-            /*
-            ImGui::Separator();
-
-            // ============ 控制条（可隐藏） ============
-            if (showControls)
-            {
-                ImGui::Separator();
-
-                double curSec = (double)gCurrentPosUs.load() / 1e6;
-                double durSec = (double)gDurationUs.load() / 1e6;
-                if (durSec <= 0.0)
-                    durSec = 1.0;
-
-                if (!dragging)
-                    dragValue = (float)curSec;
-
-                float btnW = 70.0f;
-
-                if (ImGui::Button(gPaused ? "Play" : "Pause", ImVec2(btnW, 0)))
-                {
-                    gPaused = !gPaused;
-                    fprintf(stderr,"[UI] %s", gPaused ? "Pause" : "Play");
-                }
-
-                ImGui::SameLine();
-                if (ImGui::Button("Stop", ImVec2(btnW, 0)))
-                {
-                    gPaused = true;
-                    gSeekVideoUs = 0;
-                    gSeekAudioUs = 0;
-                    gCurrentPosUs = 0;
-                    dragValue = 0.0f;
-                    fprintf(stderr,"[UI] Stop -> 0");
-                }
-                ImGui::SameLine();
-                float sliderW = ImGui::GetContentRegionAvail().x - 130.0f;
-                if (sliderW < 100.0f)
-                    sliderW = 100.0f;
-                ImGui::SetNextItemWidth(sliderW);
-                ImGui::SliderFloat("##seek", &dragValue, 0.0f, (float)durSec, "",
-                                   ImGuiSliderFlags_NoInput);
-
-                if (ImGui::IsItemActivated())
-                    dragging = true;
-
-                if (ImGui::IsItemDeactivatedAfterEdit())
-                {
-                    dragging = false;
-                    int64_t targetUs = (int64_t)(dragValue * 1e6);
-                    gSeekVideoUs = targetUs;
-                    gSeekAudioUs = targetUs;
-                    gCurrentPosUs = targetUs;
-                    fprintf(stderr,"[UI] 用户拖动 seek -> %.2f s", dragValue);
-                }
-
-                ImGui::SameLine();
-                char curBuf[32], durBuf[32];
-                FormatTime(curSec, curBuf, sizeof(curBuf));
-                FormatTime(durSec, durBuf, sizeof(durBuf));
-                ImGui::Text("%s / %s", curBuf, durBuf);
-            }*/
-
             ImGui::End();
         }
 

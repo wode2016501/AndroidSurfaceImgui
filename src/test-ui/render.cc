@@ -26,7 +26,7 @@ int main()
             }
         });
 
-    while (state)
+    while (state) 
     {
         imgui.BeginFrame();
 
