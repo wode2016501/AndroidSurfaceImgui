@@ -1,3 +1,14 @@
+/*
+你现在走的是 ImageReader 路线：
+
+1. AImageReader_newWithUsage 创建一个 ImageReader，拿到它的 ANativeWindow（gReaderWindow）。
+2. AMediaCodec_configure(videoCodec, fmt, gReaderWindow, ...) 让解码器直接往这个 Surface 上输出。
+3. 解码出的帧通过 releaseOutputBuffer(outIdx, true) 送到 ImageReader，AImageReader_acquireLatestImage 拿到 AImage。
+4. AImage_getHardwareBuffer 拿到 AHardwareBuffer，再 eglGetNativeClientBufferANDROID + eglCreateImage 转成 EGLImage。
+5. 把 EGLImage 绑到 GL_TEXTURE_EXTERNAL_OES 上，用你的 OES 着色器画到 gVideoTextureId（FBO），最后 ImGui Image 显示这个 2D 纹理。
+
+问题就出在第 2~3 步：MTK 的 OMX 解码器在 Android 8 上无法从 ImageReader 的 Surface 分配到满足要求的图形缓冲区，start 就失败。
+*/
 #include "Global.h"
 #include "AImGui.h"
 
@@ -27,6 +38,7 @@
 #include <android/hardware_buffer.h>
 
 // ---------- OpenGL / EGL ----------
+#define EGL_EGLEXT_PROTOTYPES
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <GLES3/gl3.h>
@@ -78,7 +90,7 @@ static pthread_t gAudioThread, gVideoThread;
 static bool gAudioThreadRunning = false;
 static bool gVideoThreadRunning = false;
 static int gVideoFd = -1;
-
+const char *videoPath = nullptr;
 // ============================================================
 // 着色器（Y 翻转只在这里做一次）
 // ============================================================
@@ -294,7 +306,8 @@ static void *audio_thread_func(void *arg)
     fprintf(stderr, "[音频线程] 启动...\n");
     AudioThreadArgs *args = (AudioThreadArgs *)arg;
 
-    int extractorFd = dup(args->fd);
+    // int extractorFd = dup(args->fd);
+    int extractorFd = open(videoPath, O_RDONLY);
     AMediaExtractor *audioExtractor = AMediaExtractor_new();
     AMediaExtractor_setDataSourceFd(audioExtractor, extractorFd, 0, args->fileSize);
 
@@ -382,7 +395,7 @@ static void *audio_thread_func(void *arg)
                 {
                     AMediaCodec_queueInputBuffer(audioCodec, inIdx, 0, 0, 0,
                                                  AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM);
-                    fprintf(stderr, "[音频输入] 结束\n");
+                    fprintf(stderr, "[音频输入] 结束%ld\n", (long)sampleSize);
                     // audioInputEOS = true;
                     inEOS = false;
                 }
@@ -427,7 +440,7 @@ static void *audio_thread_func(void *arg)
                 {
                     AMediaFormat_getInt32(outFmt, AMEDIAFORMAT_KEY_SAMPLE_RATE, &actualSampleRate);
                     AMediaFormat_getInt32(outFmt, AMEDIAFORMAT_KEY_CHANNEL_COUNT, &actualChannelCount);
-                    AMediaFormat_getInt32(outFmt, AMEDIAFORMAT_KEY_PCM_ENCODING, &pcmEncoding);
+                    // AMediaFormat_getInt32(outFmt, AMEDIAFORMAT_KEY_PCM_ENCODING, &pcmEncoding);
                     AMediaFormat_delete(outFmt);
                 }
 
@@ -503,13 +516,21 @@ static void *audio_thread_func(void *arg)
 static void *video_decode_thread_func(void *arg)
 {
     fprintf(stderr, "[视频解码线程] 启动...\n");
-    int srcFd = *(int *)arg;
-    int fd = dup(srcFd);
-    off_t fileSize = lseek(fd, 0, SEEK_END);
-    lseek(fd, 0, SEEK_SET);
+    if (videoCodec == nullptr)
+    {
+        fprintf(stderr, "[-] videoCodec is nullptr\n");
+        pthcount--;
+        return nullptr;
+    }
+    // int srcFd = *(int *)arg;
+    /* int fd = dup(srcFd);
+     off_t fileSize = lseek(fd, 0, SEEK_END);
+     lseek(fd, 0, SEEK_SET);*/
+    off_t fileSize = lseek(gVideoFd, 0, SEEK_END);
+    lseek(gVideoFd, 0, SEEK_SET);
 
     AMediaExtractor *videoExtractor = AMediaExtractor_new();
-    AMediaExtractor_setDataSourceFd(videoExtractor, fd, 0, fileSize);
+    AMediaExtractor_setDataSourceFd(videoExtractor, gVideoFd, 0, fileSize);
 
     int videoTrackIdx = -1;
     int numTracks = AMediaExtractor_getTrackCount(videoExtractor);
@@ -532,7 +553,7 @@ static void *video_decode_thread_func(void *arg)
     {
         fprintf(stderr, "[-] 未找到视频轨道\n");
         AMediaExtractor_delete(videoExtractor);
-        close(fd);
+        close(gVideoFd);
         pthcount--;
         return nullptr;
     }
@@ -543,6 +564,7 @@ static void *video_decode_thread_func(void *arg)
     bool inEOS = true;
     while (gIsPlaying && !videoOutputEOS)
     {
+
         // ★ 暂停
         if (gPaused)
         {
@@ -571,9 +593,10 @@ static void *video_decode_thread_func(void *arg)
                 fprintf(stderr, "[视频输入] activeTrack=-1, videoTrackIdx=%d\n", videoTrackIdx);
             if (activeTrack == videoTrackIdx)
             {*/
-            ssize_t inIdx = AMediaCodec_dequeueInputBuffer(videoCodec, 1000);
+            ssize_t inIdx = AMediaCodec_dequeueInputBuffer(videoCodec, 10000);
             if (inIdx >= 0)
             {
+                // printf("[视频输入] \n");
                 size_t bufSize = 0;
                 uint8_t *buf = AMediaCodec_getInputBuffer(videoCodec, inIdx, &bufSize);
                 ssize_t sampleSize = AMediaExtractor_readSampleData(videoExtractor, buf, bufSize);
@@ -582,7 +605,7 @@ static void *video_decode_thread_func(void *arg)
                     AMediaCodec_queueInputBuffer(videoCodec, inIdx, 0, 0, 0,
                                                  AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM);
                     // videoInputEOS = true;
-                    fprintf(stderr, "[视频输入] 结束\n");
+                    fprintf(stderr, "[视频输入] 结束%ld\n", (long)sampleSize);
                     inEOS = false;
                 }
                 else
@@ -625,7 +648,7 @@ static void *video_decode_thread_func(void *arg)
     }
 
     AMediaExtractor_delete(videoExtractor);
-    close(fd);
+    close(gVideoFd);
     fprintf(stderr, "[视频解码线程] 安全退出。");
     pthcount--;
     return nullptr;
@@ -766,7 +789,7 @@ static void updateVideoTextureForImGui()
     }
 
     EGLDisplay dpy = currentEglDisplay();
-    EGLImage eglImage = eglCreateImage(dpy, EGL_NO_CONTEXT, EGL_NATIVE_BUFFER_ANDROID, clientBuffer, nullptr);
+    EGLImage eglImage = eglCreateImageKHR(dpy, EGL_NO_CONTEXT, EGL_NATIVE_BUFFER_ANDROID, clientBuffer, nullptr);
     if (eglImage == EGL_NO_IMAGE)
     {
         AImage_delete(image);
@@ -833,7 +856,7 @@ static void updateVideoTextureForImGui()
         glDisable(GL_STENCIL_TEST);
     glUseProgram(oldProgram);
 
-    eglDestroyImage(dpy, eglImage);
+    eglDestroyImageKHR(dpy, eglImage);
     AImage_delete(image);
 }
 
@@ -861,7 +884,7 @@ static void InitVideoPlayer(const char *video_path)
     // ---------- 探测轨道 ----------
     {
         AMediaExtractor *probe = AMediaExtractor_new();
-        AMediaExtractor_setDataSourceFd(probe, dup(fd), 0, fileSize);
+        AMediaExtractor_setDataSourceFd(probe, gVideoFd, 0, fileSize);
         int n = AMediaExtractor_getTrackCount(probe);
         for (int i = 0; i < n; i++)
         {
@@ -881,18 +904,21 @@ static void InitVideoPlayer(const char *video_path)
                 int32_t w = 0, h = 0;
                 AMediaFormat_getInt32(fmt, AMEDIAFORMAT_KEY_WIDTH, &w);
                 AMediaFormat_getInt32(fmt, AMEDIAFORMAT_KEY_HEIGHT, &h);
+                // AMediaFormat_setInt32(videoFormat, AMEDIAFORMAT_KEY_MAX_INPUT_SIZE, video_width * video_height * 3 / 2);
+                // AMediaFormat_setInt32(videoFormat, AMEDIAFORMAT_KEY_COLOR_FORMAT, 16313345/*0x7F420888*/);  // COLOR_FormatSurface
                 if (w > 0 && h > 0)
                 {
                     video_width = w;
                     video_height = h;
                 }
                 videoCodec = AMediaCodec_createDecoderByType(mime);
-                fprintf(stderr, "[探测] 视频 %dx%d\n", video_width, video_height);
+                fprintf(stderr, "[探测] 视频 %s %dx%d\n", mime, video_width, video_height);
             }
             else if (mime && strncmp(mime, "audio/", 6) == 0 && audioFormat == nullptr)
             {
                 audioFormat = fmt;
                 audioCodec = AMediaCodec_createDecoderByType(mime);
+                fprintf(stderr, "[探测] 音频 %s\n", mime);
             }
             else
             {
@@ -902,7 +928,7 @@ static void InitVideoPlayer(const char *video_path)
         AMediaExtractor_delete(probe);
     }
 
-    fprintf(stderr, "[播放器] 时长 %.2f 秒", gDurationUs.load() / 1e6);
+    fprintf(stderr, "[播放器] 时长 %.2f 秒\n", gDurationUs.load() / 1e6);
 
     // ---------- ImageReader ----------
     media_status_t st = AImageReader_newWithUsage(
@@ -910,36 +936,69 @@ static void InitVideoPlayer(const char *video_path)
         AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE, 3, &gImageReader);
     if (st != AMEDIA_OK || gImageReader == nullptr)
     {
-        fprintf(stderr, "[-] ImageReader 创建失败 (%d)", st);
+        fprintf(stderr, "[-] ImageReader 创建失败 (%d)\n", st);
         return;
     }
     AImageReader_getWindow(gImageReader, &gReaderWindow);
+    fprintf(stderr, "[Init] gReaderWindow = %p\n", (void *)gReaderWindow);
+    if (!gReaderWindow)
+    {
+        fprintf(stderr, "[-] gReaderWindow == nullptr\n");
+        return;
+    }
     ANativeWindow_acquire(gReaderWindow);
 
     // ---------- Video codec ----------
+    media_status_t cs;
     if (videoCodec && videoFormat)
     {
-        media_status_t cs = AMediaCodec_configure(videoCodec, videoFormat, gReaderWindow, NULL, 0);
+        cs = AMediaCodec_configure(videoCodec, videoFormat, gReaderWindow, NULL, 0);
         if (cs != AMEDIA_OK)
-            fprintf(stderr, "[-] video configure 失败: %d", cs);
+        {
+            fprintf(stderr, "[-] video configure 失败: %d\n", cs);
+            AMediaCodec_delete(videoCodec);
+            videoCodec = nullptr; // ★ 关键：置空，防止后面 start
+        }
         AMediaFormat_delete(videoFormat);
         videoFormat = nullptr;
     }
+    printf("[播放器] 视频解码器已创建: videoCodec=%d,%d\n", videoCodec, cs);
 
     // ---------- Audio codec ----------
     if (audioCodec && audioFormat)
     {
-        media_status_t cs = AMediaCodec_configure(audioCodec, audioFormat, NULL, NULL, 0);
+        cs = AMediaCodec_configure(audioCodec, audioFormat, NULL, NULL, 0);
         if (cs != AMEDIA_OK)
-            fprintf(stderr, "[-] audio configure 失败: %d", cs);
+        {
+            fprintf(stderr, "[-] audio configure 失败: %d\n", cs);
+            AMediaCodec_delete(audioCodec);
+            audioCodec = nullptr;
+        }
         AMediaFormat_delete(audioFormat);
         audioFormat = nullptr;
     }
-
+    printf("[播放器] 音频解码器已创建: audioCodec=%d,%d\n", audioCodec, cs);
     if (videoCodec)
-        AMediaCodec_start(videoCodec);
+    {
+        st = AMediaCodec_start(videoCodec);
+        if (st != AMEDIA_OK)
+        {
+            fprintf(stderr, "[-] video start 失败: %d\n", st);
+            AMediaCodec_delete(videoCodec);
+            videoCodec = nullptr;
+        }
+    }
+
     if (audioCodec)
-        AMediaCodec_start(audioCodec);
+    {
+        st = AMediaCodec_start(audioCodec);
+        if (st != AMEDIA_OK)
+        {
+            fprintf(stderr, "[-] audio start 失败: %d\n", st);
+            AMediaCodec_delete(audioCodec);
+            audioCodec = nullptr;
+        }
+    }
 
     // ---------- 启动线程 ----------
     gIsPlaying = true;
@@ -1096,7 +1155,7 @@ int main(int argc, char **argv)
             std::this_thread::sleep_for(std::chrono::microseconds(1));
         } });
 
-    const char *videoPath = argv[1];
+    videoPath = argv[1];
     InitVideoPlayer(videoPath);
 
     // ★ 进度条拖动状态
@@ -1114,12 +1173,12 @@ int main(int argc, char **argv)
             ImGui::ShowDemoWindow(&showDemoWindow);
 
         {
-            
+
             ImGui::SetNextWindowSize(ImVec2(720, 480), ImGuiCond_FirstUseEver);
             ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-            //ImGui::Begin(videoPath, &state);
+            // ImGui::Begin(videoPath, &state);
             ImGui::Begin(videoPath, &state,
-             ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+                         ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
             // 记录视频区域左上角，控制条要用
             ImVec2 videoOrigin = ImGui::GetCursorScreenPos();
             ImVec2 avail = ImGui::GetContentRegionAvail();
@@ -1141,7 +1200,6 @@ int main(int argc, char **argv)
                 ImGui::TextDisabled("Loading video stream...");
             }
 
-     
             if (showControls)
             {
                 const float barH = 36.0f;
@@ -1215,7 +1273,7 @@ int main(int argc, char **argv)
                     fprintf(stderr, "[UI] seek -> %.2f s\n", dragValue);
                 }
             }
-                   // ---------- 点击视频区域切换控制条 ----------
+            // ---------- 点击视频区域切换控制条 ----------
             ImGui::SetCursorScreenPos(videoOrigin);
             if (ImGui::InvisibleButton("##video_click", avail))
                 showControls = !showControls;
