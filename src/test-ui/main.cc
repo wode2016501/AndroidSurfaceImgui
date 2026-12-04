@@ -9,6 +9,23 @@
 
 问题就出在第 2~3 步：MTK 的 OMX 解码器在 Android 8 上无法从 ImageReader 的 Surface 分配到满足要求的图形缓冲区，start 就失败。
 如果你指的是音乐/视频播放器里的按钮，通常就是：⏸ 暂停、⏹ 停止。
+
+                如果你指的是音乐/视频播放器里的按钮，通常就是：⏸ 暂停、⏹ 停止。
+                播放符号/字符：
+
+· ▶ 播放（实心三角）
+· ▷ 播放（空心三角）
+· ⏵ 播放按钮
+· ⏯ 播放/暂停切换
+· ⏩ 快进
+· ⏪ 快退
+
+可直接复制：
+▶ ⏵ ⏯
+
+播放器常用组合：
+⏮ ⏪ ⏯ ⏩ ⏭
+
 */
 #include "Global.h"
 #include "AImGui.h"
@@ -1162,7 +1179,7 @@ static bool IconButton(const char *id, bool isPlayIcon, bool isPauseIcon,
     float w = mx.x - mn.x;
     float h = mx.y - mn.y;
     float s = (w < h ? w : h) * 0.35f;
-   // float s = ImMin(mx.x - mn.x, mx.y - mn.y) * 0.35f;
+    // float s = ImMin(mx.x - mn.x, mx.y - mn.y) * 0.35f;
     ImU32 col = ImGui::GetColorU32(ImGuiCol_Text);
 
     ImDrawList *dl = ImGui::GetWindowDrawList();
@@ -1269,23 +1286,6 @@ int main(int argc, char **argv)
 
                 // ---- Pause / Play ----
                 float btnW = 64.0f;
-                /*
-                如果你指的是音乐/视频播放器里的按钮，通常就是：⏸ 暂停、⏹ 停止。
-                播放符号/字符：
-
-· ▶ 播放（实心三角）
-· ▷ 播放（空心三角）
-· ⏵ 播放按钮
-· ⏯ 播放/暂停切换
-· ⏩ 快进
-· ⏪ 快退
-
-可直接复制：
-▶ ⏵ ⏯
-
-播放器常用组合：
-⏮ ⏪ ⏯ ⏩ ⏭
-                */
 
                 // ---- Play / Pause ----
                 if (IconButton("##playpause", !gPaused, gPaused, false, ImVec2(btnW, 0)))
@@ -1305,21 +1305,6 @@ int main(int argc, char **argv)
                     dragValue = 0.0f;
                     fprintf(stderr, "[UI] Stop -> 0\n");
                 }
-
-                // ---- 时间 ----
-                ImGui::SameLine(0, 8);
-                double curSec = (double)gCurrentPosUs.load() / 1e6;
-                double durSec = (double)gDurationUs.load() / 1e6;
-                if (durSec <= 0.0)
-                    durSec = 1.0;
-                if (!dragging)
-                    dragValue = (float)curSec;
-
-                char curBuf[32], durBuf[32];
-                FormatTime(curSec, curBuf, sizeof(curBuf));
-                FormatTime(durSec, durBuf, sizeof(durBuf));
-                ImGui::AlignTextToFramePadding();
-                ImGui::Text("%s / %s", curBuf, durBuf);
 
                 // ---- 进度条（占剩余宽度） ----
                 ImGui::SameLine(0, 8);
@@ -1343,6 +1328,21 @@ int main(int argc, char **argv)
                     gCurrentPosUs = targetUs;
                     fprintf(stderr, "[UI] seek -> %.2f s\n", dragValue);
                 }
+
+                // ---- 时间 ----
+                ImGui::SameLine(0, 8);
+                double curSec = (double)gCurrentPosUs.load() / 1e6;
+                double durSec = (double)gDurationUs.load() / 1e6;
+                if (durSec <= 0.0)
+                    durSec = 1.0;
+                if (!dragging)
+                    dragValue = (float)curSec;
+
+                char curBuf[32], durBuf[32];
+                FormatTime(curSec, curBuf, sizeof(curBuf));
+                FormatTime(durSec, durBuf, sizeof(durBuf));
+                ImGui::AlignTextToFramePadding();
+                ImGui::Text("%s / %s", curBuf, durBuf);
             }
             // ---------- 点击视频区域切换控制条 ----------
             ImGui::SetCursorScreenPos(videoOrigin);
