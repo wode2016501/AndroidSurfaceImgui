@@ -570,6 +570,7 @@ namespace android::anative_window_creator::detail::compat
     template <ApiInvokeDescriptor descriptor>
     constexpr auto ApiInvoker()
     {
+        
         // libutils
         if constexpr ("RefBase::IncStrong" == descriptor)
             return reinterpret_cast<types::apis::libutils::generic::RefBase__IncStrong>(apis::libutils::RefBase::Api.IncStrong);
@@ -639,8 +640,10 @@ namespace android::anative_window_creator::detail::compat
                 return reinterpret_cast<types::apis::libgui::v13_infinite::SurfaceComposerClient__Transaction__Apply>(apis::libgui::SurfaceComposerClient::Transaction::Api.Apply);
         }
 
-        if constexpr ("SurfaceComposerClient::Constructor" == descriptor)
+        if constexpr ("SurfaceComposerClient::Constructor" == descriptor){
+            
             return reinterpret_cast<types::apis::libgui::generic::SurfaceComposerClient__Constructor>(apis::libgui::SurfaceComposerClient::Api.Constructor);
+        }
         if constexpr ("SurfaceComposerClient::CreateSurface" == descriptor)
         {
             if constexpr (5 <= descriptor.version && 7 >= descriptor.version)
@@ -1128,8 +1131,8 @@ namespace android::anative_window_creator::detail
     {
         static const auto GetDefaultDescriptors()
         {
+            
             using namespace android::anative_window_creator::detail::types::apis;
-
             return std::make_pair(
                 // libutils
                 std::to_array({
@@ -1237,6 +1240,7 @@ namespace android::anative_window_creator::detail
 
         static void Resolve(const ResolverImpl &resolver = {})
         {
+            
             static bool resolved = false;
 
             if (resolved)

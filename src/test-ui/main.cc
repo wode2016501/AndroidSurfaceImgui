@@ -901,7 +901,7 @@ static void InitVideoPlayer(const char *video_path)
     int fd = open(video_path, O_RDONLY);
     if (fd < 0)
     {
-        fprintf(stderr, "[-] 无法打开视频: %s", video_path);
+        fprintf(stderr, "[-] 无法打开视频: %s\n", video_path);
         return;
     }
     off_t fileSize = lseek(fd, 0, SEEK_END);
@@ -1430,7 +1430,7 @@ int main(int argc, char **argv)
 
     std::thread processInputEventThread([&]
                                         {
-        while (state)
+        while (state) 
         {
             imgui.ProcessInputEvent();
             std::this_thread::sleep_for(std::chrono::microseconds(1));
@@ -1504,7 +1504,7 @@ int main(int argc, char **argv)
             // ImGui::Begin(videoPath, &state);
             ImGui::Begin(videoPath, &state,
                          ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-            
+
             // 记录视频区域左上角，控制条要用
             ImVec2 videoOrigin = ImGui::GetCursorScreenPos();
             ImVec2 avail = ImGui::GetContentRegionAvail();
@@ -1713,7 +1713,6 @@ int main(int argc, char **argv)
 
     state = false;
     ShutdownVideoPlayer();
-
     if (processInputEventThread.joinable())
         processInputEventThread.join();
     return 0;
